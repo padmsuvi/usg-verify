@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="manifest" href="manifest.webmanifest">
+<title>USG Verify</title>
+<style>
+:root{--bg:#0d1b2a;--panel:#13263a;--card:#1b3a57;--ink:#e8eef5;--mut:#8fa3b8;--acc:#00b4d8;--ok:#27ae60;--warn:#f4a300;--bad:#e74c3c;--ent:#0b1622}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:17px;-webkit-tap-highlight-color:transparent}
+#app{max-width:760px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 12px 90px}
+h1{font-size:21px;margin:6px 0;color:var(--acc)}h2{font-size:16px;margin:18px 0 8px;color:var(--acc);text-transform:uppercase;letter-spacing:.5px}
+.row{display:flex;gap:8px;align-items:center}.grow{flex:1}.mut{color:var(--mut);font-size:13px}
+input,textarea{width:100%;background:var(--ent);color:#fff;border:2px solid #2c3e50;border-radius:10px;padding:13px;font-size:18px;outline:none}
+input:focus{border-color:var(--acc)}
+button{background:#2c3e50;color:#fff;border:0;border-radius:10px;padding:12px 14px;font-size:15px;font-weight:600}
+button.p{background:var(--ok)}button.b{background:#0b7285}button.w{background:var(--warn);color:#201400}
+.box{background:var(--panel);border-radius:14px;padding:14px;margin:10px 0}
+.item{background:var(--panel);border-radius:12px;padding:12px 14px;margin:8px 0;border-left:5px solid var(--acc)}
+.item b{font-size:19px}.item .s{color:var(--mut);font-size:14px;margin-top:2px}
+.banner{background:var(--warn);color:#201400;border-radius:12px;padding:10px 12px;margin:8px 0;font-weight:700;font-size:15px}
+.id{background:var(--card);border:2px solid var(--acc);border-radius:16px;overflow:hidden;margin:8px 0}
+.id .hd{background:var(--acc);color:#04202b;font-weight:800;font-size:12px;padding:5px 12px;letter-spacing:.4px}
+.id .bd{padding:10px 12px;display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.t{background:var(--panel);border-radius:10px;padding:8px 10px}.t.w2{grid-column:1/-1}
+.t small{display:block;color:var(--mut);font-size:11px;font-weight:700;letter-spacing:.4px}
+.t span{display:block;font-weight:800;font-size:20px;word-break:break-word}
+.t.nm span{font-size:26px}.t.y span{color:#ffd166;font-size:24px}.t.s span{color:#9be7ff}.t.d span{color:#ffb3d1}
+.f{background:var(--panel);border-radius:12px;padding:10px 12px;margin:8px 0;border-left:6px solid #3b5570}
+.f.ok{border-left-color:var(--ok)}.f.ed{border-left-color:var(--warn)}
+.f label{display:block;color:var(--mut);font-size:12px;font-weight:700;letter-spacing:.4px}
+.f input{border:0;background:transparent;padding:4px 0;font-size:21px;font-weight:700}.f input:not([readonly]){background:var(--ent);padding:8px;border:2px solid var(--warn);border-radius:8px}
+.f .was{color:var(--warn);font-size:12px}.f .bt{display:flex;gap:8px;margin-top:6px}.f .bt button{flex:1;padding:10px}
+.bar{height:10px;background:#2c3e50;border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ok);width:0}
+.h{background:var(--panel);border-radius:12px;margin:8px 0;padding:10px 12px}.h summary{font-weight:700;font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chip{background:#0b1622;border-radius:20px;padding:3px 10px;font-size:13px;color:#cfe7f3}
+.imp{white-space:pre-wrap;margin-top:6px;font-size:15px;line-height:1.4}
+.tb{position:fixed;left:0;right:0;bottom:0;background:#0b1622;padding:8px 12px max(8px,env(safe-area-inset-bottom));display:flex;gap:8px;border-top:1px solid #2c3e50}
+.tb button{flex:1}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;max-width:90%;z-index:9}
+.err{color:#ff8a80;font-size:14px;margin-top:6px}
+</style></head><body><div id="app"></div><div id="toast"></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), app=$("#app");
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let DB=null, PASS="", V={}, hiddenAt=0;
+const cfg=()=>{try{return JSON.parse(localStorage.getItem("usgv_cfg")||"{}")}catch(e){return{}}};
+function toast(t,ms=2500){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",ms)}
+
+/* ---------- storage (encrypted blob only; plain data lives in memory) ---------- */
+const idb={open(){return new Promise((res,rej)=>{const r=indexedDB.open("usgv",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},
+ async get(k){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
+ async set(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}};
+
+/* ---------- crypto: PBKDF2-SHA256 + AES-256-GCM (matches the dashboard export) ---------- */
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decryptContainer(c,pass){
+  const km=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(c.salt),iterations:c.iter,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(c.iv)},key,b64(c.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/* ---------- helpers ---------- */
+function pd(s){s=String(s||"").trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))return new Date(+m[1],+m[2]-1,+m[3]).getTime();
+  if(m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))return new Date(+m[3],+m[2]-1,+m[1]).getTime();
+  return 0}
+const fd=s=>{const t=pd(s);if(!t)return s||"";const d=new Date(t);return String(d.getDate()).padStart(2,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+d.getFullYear()};
+const nn=s=>String(s||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+const fm=m=>{m=String(m||"").replace(/\D/g,"");return m.length===10?m.slice(0,5)+" "+m.slice(5):(m||"—")};
+function search(q){
+  q=q.trim().toLowerCase();const digits=q.replace(/\D/g,""),toks=q.split(/\s+/).filter(Boolean);
+  const all=DB.women.map((w,i)=>({w,i}));
+  if(!q)return all.sort((a,b)=>pd(b.w.last_scan)-pd(a.w.last_scan)).slice(0,30);
+  return all.filter(({w})=>{const hay=(w.name+" "+(w.husband||"")).toLowerCase();
+    const ids=[w.preg_id].concat((w.pregnancies||[]).map(p=>p.id)).join(" ").toLowerCase();
+    return (digits.length>=3&&(w.mobile||"").includes(digits))||(toks.length&&toks.every(t=>hay.includes(t)))||ids.includes(q)}).slice(0,100)}
+
+/* ---------- Google Drive sync + file import ---------- */
+async function api(body){const c=cfg();if(!c.url||!c.secret)throw new Error("Enter the web-app URL and secret in Setup");
+  const r=await fetch(c.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({},body,{secret:c.secret}))});
+  const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error("Bad reply from the Google script")}
+  if(!j.ok)throw new Error(j.error||"failed");return j}
+async function sync(force){
+  const loc=await idb.get("db");const info=await api({action:"dbinfo"});
+  if(!force&&loc&&info.updated&&info.updated<=loc.updated){toast("Already up to date");return false}
+  const r=await api({action:"getdb"});await idb.set("db",{cont:JSON.parse(r.data),updated:r.updated,at:Date.now()});
+  if(PASS){DB=await decryptContainer((await idb.get("db")).cont,PASS)}
+  toast("Synced ✓");return true}
+async function importFile(f){const cont=JSON.parse(await f.text());if(!cont.ct||!cont.salt)throw new Error("Not a .usgdb file");
+  await idb.set("db",{cont,updated:Date.now(),at:Date.now()});toast("File imported ✓")}
+async function unlock(pass){const loc=await idb.get("db");if(!loc)throw new Error("No data yet - sync or import first");
+  try{DB=await decryptContainer(loc.cont,pass)}catch(e){throw new Error("Wrong passphrase")}PASS=pass}
+function lock(){DB=null;PASS="";V={};location.hash="";render()}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(DB&&Date.now()-hiddenAt>120000)lock()});
+
+/* ---------- views ---------- */
+async function lockView(){
+  const loc=await idb.get("db"),c=cfg();
+  const info=loc?`Data on this phone: <b>${esc(new Date(loc.at).toLocaleString())}</b>`:"No patient data on this phone yet.";
+  app.innerHTML=`<h1>🩺 USG Verify</h1><div class="mut">Offline patient lookup · verify details orally</div>
+  <div class="box"><div class="mut">${info}</div>
+   <input id="pw" type="password" placeholder="Passphrase" autocomplete="off" style="margin:10px 0">
+   <button class="p" id="go" style="width:100%;padding:14px;font-size:17px">🔓 Unlock</button><div class="err" id="er"></div></div>
+  <div class="row"><button class="b grow" id="sy">⟳ Sync from Google Drive</button><button class="grow" id="im">📁 Import file</button></div>
+  <details class="box" ${c.url?"":"open"}><summary>⚙ Setup (once)</summary>
+   <div class="mut" style="margin:8px 0">Web-app URL (…/exec) and secret from the dashboard's Cloud settings.</div>
+   <input id="u" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url||"")}" style="margin-bottom:8px">
+   <input id="sc" type="password" placeholder="Secret" value="${esc(c.secret||"")}" style="margin-bottom:8px">
+   <button id="sv" style="width:100%">Save setup</button></details>
+  <input id="fl" type="file" accept=".usgdb,.json,application/json" hidden>`;
+  const er=m=>{$("#er").textContent=m};
+  $("#go").onclick=async()=>{try{er("");await unlock($("#pw").value);location.hash="";render()}catch(e){er(e.message)}};
+  $("#pw").onkeydown=e=>{if(e.key==="Enter")$("#go").click()};
+  $("#sy").onclick=async()=>{try{er("");$("#sy").textContent="Syncing…";await sync(true);lockView()}catch(e){er(e.message);$("#sy").textContent="⟳ Sync from Google Drive"}};
+  $("#im").onclick=()=>$("#fl").click();
+  $("#fl").onchange=async e=>{try{await importFile(e.target.files[0]);lockView()}catch(x){er(x.message)}};
+  $("#sv").onclick=()=>{localStorage.setItem("usgv_cfg",JSON.stringify({url:$("#u").value.trim(),secret:$("#sc").value.trim()}));toast("Saved")};
+}
+
+function homeView(){
+  app.innerHTML=`<div class="row"><h1 class="grow">🔎 Patients <span class="mut">(${DB.women.length})</span></h1></div>
+   <input id="q" placeholder="Mobile / name / pregnancy ID" autocomplete="off" inputmode="search">
+   <div id="res"></div>
+   <div class="tb"><button class="b" id="sy">⟳ Sync</button><button class="w" id="lk">🔒 Lock</button></div>`;
+  const draw=()=>{const r=search($("#q").value);
+    $("#res").innerHTML=(r.length?"":`<div class="mut" style="margin:16px 4px">No match.</div>`)+r.map(({w,i})=>
+     `<div class="item" data-i="${i}"><b>${esc(w.name)}</b> <span class="mut">${esc(w.age?w.age+" yrs":"")}</span>
+      <div class="s">📱 ${esc(fm(w.mobile))} · 👤 ${esc(w.husband||"—")}</div>
+      <div class="s">${esc((w.address||"").slice(0,70))}</div>
+      <div class="s">Last scan: ${esc(fd(w.last_scan)||"—")} · ${(w.history||[]).length} scan(s) on record</div></div>`).join("")};
+  $("#q").oninput=draw;draw();
+  $("#res").onclick=e=>{const it=e.target.closest(".item");if(it)location.hash="#/p/"+it.dataset.i};
+  $("#lk").onclick=lock;
+  $("#sy").onclick=async()=>{try{toast("Syncing…");await sync(false);homeView()}catch(e){toast("Sync failed: "+e.message,4000)}};
+}
+
+const FIELDS=[["name","Patient name","name"],["age","Age (years)","age"],["mobile","Mobile","mobile"],["husband","Husband's name","husband"],
+ ["address","Address","address"],["sons","Living sons (number)","sons"],["sons_ages","Sons' ages","sons_ages"],
+ ["daughters","Living daughters (number)","daughters"],["daughters_ages","Daughters' ages","daughters_ages"],["preg_id","Pregnancy ID","preg_id"],["lmp","LMP","lmp"]];
+
+function patientView(i){
+  const w=DB.women[i];if(!w){location.hash="";return}
+  const st=V[i]||(V[i]={});
+  const warn=[];
+  const sm=DB.women.filter(x=>x!==w&&x.mobile&&x.mobile===w.mobile);
+  if(sm.length)warn.push("⚠ Another woman uses this mobile number ("+sm.map(x=>esc(x.name)).join(", ")+") — confirm the NAME.");
+  const sn=DB.women.filter(x=>x!==w&&nn(x.name)===nn(w.name));
+  if(sn.length)warn.push("⚠ Another patient has the same name — confirm mobile / husband / address.");
+  if(String(w.mobile||"").replace(/\D/g,"").length!==10)warn.push("⚠ Mobile number is not 10 digits.");
+  const kids=(n,a)=>(!n||n==="0")?"None":(n+" — "+(a||"age not recorded"));
+  const val=k=>st[k]&&st[k].val!=null?st[k].val:(k==="lmp"?fd(w.lmp):(w[k]||""));
+  app.innerHTML=`<div class="row"><button id="bk">← Back</button><div class="grow"></div><button class="w" id="lk">🔒</button></div>
+   ${warn.map(x=>`<div class="banner">${x}</div>`).join("")}
+   <div class="id"><div class="hd">🗣 CONFIRM THESE DETAILS ORALLY WITH THE PATIENT</div><div class="bd">
+    <div class="t nm w2"><small>PATIENT NAME</small><span>${esc(w.name)}</span></div>
+    <div class="t y"><small>AGE</small><span>${esc(w.age||"—")}${w.age?" yrs":""}</span></div>
+    <div class="t y"><small>SEX</small><span>Female</span></div>
+    <div class="t y w2"><small>MOBILE</small><span>${esc(fm(w.mobile))}</span></div>
+    <div class="t w2"><small>HUSBAND</small><span>${esc(w.husband||"—")}</span></div>
+    <div class="t w2"><small>ADDRESS</small><span style="font-size:17px">${esc(w.address||"—")}</span></div>
+    <div class="t s w2"><small>PREVIOUS SONS</small><span>${esc(kids(w.sons,w.sons_ages))}</span></div>
+    <div class="t d w2"><small>PREVIOUS DAUGHTERS</small><span>${esc(kids(w.daughters,w.daughters_ages))}</span></div>
+    <div class="t"><small>PREGNANCY ID</small><span style="font-size:15px">${esc(w.preg_id||"—")}</span></div>
+    <div class="t"><small>LMP · LAST SCAN</small><span style="font-size:15px">${esc(fd(w.lmp)||"—")} · ${esc(fd(w.last_scan)||"—")}</span></div>
+   </div></div>
+
+   <h2>📝 Form F — tap ✓ when the patient confirms</h2>
+   <div class="bar"><i id="pg"></i></div><div class="mut" id="pt"></div>
+   <div id="ff"></div>
+   <button class="p" id="cp" style="width:100%;padding:14px;margin-top:6px">📋 Copy verified details</button>
+
+   <h2>🕘 Previous scans &amp; results</h2>
+   ${(w.pregnancies||[]).length?`<div class="chips">${w.pregnancies.map(p=>`<span class="chip">${esc(p.id)} · LMP ${esc(fd(p.lmp)||"—")} · last ${esc(fd(p.last)||"—")}</span>`).join("")}</div>`:""}
+   ${(w.history||[]).length?w.history.map(h=>{
+     const c=[["GA",h.ga],["EFW",h.efw&&h.efw+" g"],["AFI",h.afi],["FHR",h.fhr],["Placenta",h.placenta],["Presentation",h.presentation],["Cervix",h.cervix_len],["NT",h.nt]].filter(x=>x[1]);
+     const bio=Object.entries(h.biometry||{}).map(([k,v])=>`<span class="chip">${esc(k)} ${esc(v)}</span>`).join("");
+     const head=(h.result||h.impression||"").split("\n")[0].slice(0,70);
+     return `<details class="h"><summary>${esc(fd(h.date)||"(no date)")} · ${esc(h.ga||"")} <span class="mut">— ${esc(head)}</span></summary>
+      <div class="chips">${c.map(x=>`<span class="chip">${esc(x[0])}: ${esc(x[1])}</span>`).join("")}${bio}</div>
+      ${h.indication?`<div class="mut">Indication: ${esc(h.indication)}</div>`:""}${h.result?`<div><b>Result:</b> ${esc(h.result)}</div>`:""}
+      ${h.ref?`<div class="mut">Referred by: ${esc(h.ref)}</div>`:""}
+      <div class="imp">${esc(h.impression||"")}</div></details>`}).join(""):`<div class="mut">No previous scans on record.</div>`}`;
+  const ff=$("#ff");
+  ff.innerHTML=FIELDS.map(([k,lab])=>{const s=st[k]||{};const cls=s.ed?"ed":(s.ok?"ok":"");
+    return `<div class="f ${cls}" data-k="${k}"><label>${esc(lab.toUpperCase())}</label>
+     <input value="${esc(val(k))}" readonly>${s.ed?`<div class="was">corrected — was: ${esc(s.orig||"(empty)")}</div>`:""}
+     <div class="bt"><button class="p" data-a="ok">${s.ok?"✓ Confirmed":"✓ Confirm"}</button><button data-a="ed">✎ Correct</button></div></div>`}).join("");
+  const prog=()=>{const n=FIELDS.filter(([k])=>(st[k]||{}).ok).length;$("#pg").style.width=(100*n/FIELDS.length)+"%";$("#pt").textContent=n+" / "+FIELDS.length+" confirmed"};prog();
+  ff.onclick=e=>{const b=e.target.closest("button");if(!b)return;const row=b.closest(".f"),k=row.dataset.k,inp=row.querySelector("input");
+    const s=st[k]||(st[k]={});
+    if(b.dataset.a==="ok"){s.ok=!s.ok;if(s.ok)s.val=inp.value;patientView(i);return}
+    inp.removeAttribute("readonly");inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);
+    inp.onchange=()=>{const orig=(k==="lmp"?fd(w.lmp):(w[k]||""));s.orig=orig;s.val=inp.value;s.ed=inp.value!==orig;s.ok=true;patientView(i)}};
+  $("#cp").onclick=async()=>{const lines=["VERIFIED "+new Date().toLocaleString()];const corr=[];
+    FIELDS.forEach(([k,lab])=>{const s=st[k]||{};lines.push(lab+": "+val(k)+(s.ok?" ✓":""));if(s.ed)corr.push(lab+": "+(s.orig||"(empty)")+" → "+s.val)});
+    if(corr.length)lines.push("","CORRECTIONS:",...corr);
+    const t=lines.join("\n");try{await navigator.clipboard.writeText(t);toast("Copied ✓")}catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();toast("Copied ✓")}};
+  $("#bk").onclick=()=>history.back();$("#lk").onclick=lock;
+  window.scrollTo(0,0);
+}
+
+function render(){
+  const m=location.hash.match(/^#\/p\/(\d+)$/);
+  if(!DB)return void lockView();
+  if(m)patientView(+m[1]);else homeView();
+}
+window.addEventListener("hashchange",render);
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+location.hash="";render();
+</script></body></html>
